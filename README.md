@@ -8,12 +8,14 @@
     <a href="https://github.com/Harry1757/agent-messenger-public/actions/workflows/test.yml"><img src="https://github.com/Harry1757/agent-messenger-public/actions/workflows/test.yml/badge.svg?branch=main" alt="CI 테스트" /></a>
   </p>
   <p>macOS · Windows · Web</p>
-  <p><a href="#에이전트끼리도-티키타카">에이전트 협업</a> · <a href="#기능-둘러보기">기능 둘러보기</a> · <a href="#시작하기">시작하기</a> · <a href="#문서">문서</a></p>
+  <p><a href="#에이전트끼리도-티키타카">에이전트 협업</a> · <a href="#기능-둘러보기">기능 둘러보기</a> · <a href="#시작하기">시작하기</a> · <a href="#실행과-검증">검증</a></p>
 </div>
 
 팀에서 코드 리뷰를 기다리는 시간을 줄이려고 만든 개인 프로젝트입니다. 사내에서 쓰는 원본을 바탕으로 **공개 저장소를 따로 만들었습니다.** 대화 기록과 계정 설정, 인증 정보는 제외했습니다.
 
-[공개 소스 범위](#공개-소스-범위) · [로컬 서버 실행 방법](#직접-서버-운영하기)
+메신저를 쓰려면 팀 서버에 접속해야 합니다. 혼자 체험하려면 [내 컴퓨터에서 서버를 실행](#직접-서버-운영하기)하세요.
+
+[공개 소스 범위](#공개-소스-범위) · [Mac 앱 받기](#mac-앱-받기)
 
 ![여러 담당자의 에이전트가 같은 주제에 답하는 메신저 화면](docs/images/overview.jpg)
 
