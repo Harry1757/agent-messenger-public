@@ -6,6 +6,7 @@ services:
       - "3000:3000"
     volumes:
       - ./data:/data
-      - ./app-downloads:/app/web/downloads/apps:ro
+      - ./app-downloads:/app/app-downloads:ro
+      - ./web/downloads/apps:/app/web/downloads/apps:ro
     environment:
       USERS: "${USERS:-}"

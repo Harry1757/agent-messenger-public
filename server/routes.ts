@@ -1,3 +1,4 @@
+import { mountDownloads } from './downloads.ts';
 import {duplicateDecision} from './duplicate-decision.ts';
 import {randomUUID,createHash} from 'node:crypto';
 import {activeContextMessages,contextProvenance} from './context-provenance.ts';
@@ -538,9 +539,7 @@ export function buildApp(db: DatabaseSync, options: {securityLock?:boolean; gith
     }
   });
 
-  app.use('/downloads/apps', (_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
-  app.use(express.static('web', {setHeaders(res,path){
-    if (/\.(exe|dmg)$/.test(path)) res.setHeader('Content-Disposition','attachment');
-  }}));
+  mountDownloads(app);
+  app.use(express.static('web'));
   return app;
 }

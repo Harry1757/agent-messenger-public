@@ -5,6 +5,7 @@ node_modules/
 data/
 .playwright-mcp/
 web/downloads/*.zip
+web/downloads/apps/
 desktop-dist/
 release/
 app-downloads/

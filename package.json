@@ -29,6 +29,9 @@
   "overrides": {
     "node-notifier": {
       "uuid": "11.1.1"
+    },
+    "electron-updater": {
+      "semver": "7.8.6"
     }
   },
   "devDependencies": {
