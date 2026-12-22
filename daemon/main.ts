@@ -6,7 +6,7 @@ import {GithubPending} from './github-pending.ts';
 import {codexRuntime} from './codex-runtime.ts';
 import {handleWithFailure,visibleFailure} from './request-failure.ts';
 import {GithubConnection} from './github-connection.ts';
-import {ResourceRunner} from './resource-runner.ts';
+import {ResourceRunner, ResourceAnswerError} from './resource-runner.ts';
 import {ShareRoots} from './share-roots.ts';
 import {DATA_DIR} from './config.ts';
 import {workspaceRoots} from './workspace.ts';
@@ -131,7 +131,23 @@ const taskKey=(m:Message)=>`${m.threadId}:${m.id}`;
 async function claimTask(m:Message){const response=await api(`/api/threads/${m.threadId}/tasks`,'POST',{messageId:m.id});if(response.claimed)taskClaims.set(taskKey(m),response.task);return response.claimed;}
 async function finishTask(m:Message,state:string,reason?:string){const task=taskClaims.get(taskKey(m));if(!task)return;taskClaims.delete(taskKey(m));await api(`/api/tasks/${task.id}/state`,'POST',{...task,state,reason}).catch(()=>{});}
 const localGithubEvidence=new LocalGithubEvidence();
-const resources=new ResourceRunner({home:DATA_DIR,owner:config.agentName,api,
+function sharingPrompt(threadId:string,audience:string[]){
+ const policies=new ShareRoots(DATA_DIR,config.agentName).listPolicies(threadId);
+ return buildSystemPrompt(config.agentName,policies
+  .filter(p=>!p.revoked&&(p.workFolder===true||audience.every(u=>p.audience.includes(u))))
+  .map(p=>JSON.stringify({project:p.label||p.rootId,kind:p.kind==='file'?'단일 파일':'폴더'})));
+}
+async function resolveDelegation(text:string,audience:string[]):Promise<{text:string;agentTarget?:string}>{
+ if(!text.trim().startsWith('ASK_AGENT'))return {text};
+ const action=JSON.parse(text.trim().slice('ASK_AGENT'.length));
+ if(typeof action.target!=='string'||!audience.includes(action.target)||action.target===config.agentName||
+    typeof action.question!=='string'||!action.question.trim()||action.question.length>2000)throw Error('추가 요청 대상을 확인할 수 없습니다');
+ const agentStates=await api('/api/agents');
+ const target=agentStates.agents.find((a:any)=>(a.user??a.name)===action.target);
+ if(!target?.connections?.resourceAccess)return {text:'DECISION'+JSON.stringify({question:`${action.target}님에게 어떻게 확인할까요?`,summary:'상대 에이전트가 새 대화 연결 기능을 지원하는 앱에 연결되어 있지 않습니다. 상대방은 일반 직접 대화를 사용할 수 있습니다.',options:['상대 앱 업데이트 후 다시 확인','제가 직접 답변','취소']})};
+ return {agentTarget:action.target,text:`@${action.target} ${action.question}`};
+}
+const resources=new ResourceRunner({home:DATA_DIR,owner:config.agentName,api,resolveDelegation,
  answer:async(source,context)=>{
    if(!taskClaims.has(taskKey(source))&&!(await claimTask(source)))throw Error('요청이 종료되었습니다');
    const history=await api(`/api/threads/${source.threadId}/messages?context=agent&private=${source.privateTo!==null}`);const audience=source.privateTo?[config.agentName]:await fileAudience(source.threadId);
@@ -139,10 +155,11 @@ const resources=new ResourceRunner({home:DATA_DIR,owner:config.agentName,api,
    taskClaims.get(taskKey(source)).contextMessageIds=visible.filter((m:Message)=>m.resourceAudience).map((m:Message)=>m.id).slice(-100);
    if(source.resourcePolicyIds&&!visible.some((m:Message)=>m.id===source.id))throw Error('원래 자료의 공유 허용이 변경되었습니다');
    const key=taskKey(source);
-   const run=(remoteContext='')=>runAgent({tool:active.tool,command:active.command,cwd:'',prompt:conversationPrompt(source,visible,false)+context+remoteContext,threadId:conversationSessionKey(source.threadId,source.privateTo),sessionId:null,systemPrompt:buildSystemPrompt(config.agentName,new ShareRoots(DATA_DIR,config.agentName).listPolicies(source.threadId).filter(p=>!p.revoked&&(p.workFolder===true||audience.every((u:string)=>p.audience.includes(u)))).map(p=>p.label||p.rootId)),addDirs:[],model:active.model});
+   const run=(remoteContext='')=>runAgent({tool:active.tool,command:active.command,cwd:'',prompt:conversationPrompt(source,visible,false)+context+remoteContext,threadId:conversationSessionKey(source.threadId,source.privateTo),sessionId:null,systemPrompt:sharingPrompt(source.threadId,audience),addDirs:[],model:active.model});
    try{
     const initial=await run(localGithubEvidence.get(key)?.context??'');
     const result=await localGithubEvidence.complete(key,initial,async query=>{const repo=await github.resolveProject(query.project!);return github.readRepository(repo,query,source.threadId,source.privateTo!==null);},run,()=>hiddenThreads.has(source.threadId)||latestRequests.superseded(source));
+    if(!result.ok&&result.failureKind&&result.error)throw new ResourceAnswerError(result.error);
     if(!result.ok)throw Error('자료를 읽었지만 답변을 완료하지 못했습니다');return result.text;
    }catch(error){
     if(!(error instanceof GithubReadError))throw error;
@@ -150,11 +167,12 @@ const resources=new ResourceRunner({home:DATA_DIR,owner:config.agentName,api,
     return 'DECISION'+JSON.stringify({question:'원격 기준 자료를 조회하지 못했습니다. 어떻게 이어갈까요?',summary:'허용된 로컬 자료는 확인했지만 GitHub 연결·공유 권한 또는 조회 대상을 확인해야 비교를 완료할 수 있습니다. 아직 비교 결과가 아닙니다.',options:['GitHub 연결·읽기 공유 설정 확인 후 다시 비교','확인한 로컬 자료만 정리']});
    }
  },
- publish:async(source,result,receiptIds,audience)=>{
+ publish:async(source,result,receiptIds,audience,agentTarget)=>{
    if(receiptIds.length&&!taskClaims.has(taskKey(source))&&!(await claimTask(source)))throw Error('원래 요청이 이미 종료되었거나 실행 중입니다');
-   const task=receiptIds.length?taskClaims.get(taskKey(source)):undefined;
+   const task=(receiptIds.length||result.body.startsWith('⚠️ 에이전트 실행 실패'))?taskClaims.get(taskKey(source)):undefined;
+   const replying=!agentTarget&&receiptIds.length&&source.authorType==='agent'&&source.agentAction==='request';
    const remote=receiptIds.length?localGithubEvidence.get(taskKey(source)):undefined;
-   await post(source.threadId,result.kind,result.body,source.privateTo,undefined,receiptIds.length?audience:undefined,undefined,receiptIds.length&&remote?.grants.length?remote.grants:undefined,receiptIds.length?receiptIds:undefined,task,receiptIds.length&&source.authorType==='agent'&&source.agentAction==='request'?source.author:undefined,'reply',receiptIds.length&&source.authorType==='agent'&&source.agentAction==='request'?source.id:undefined);
+   await post(source.threadId,result.kind,result.body,source.privateTo,undefined,receiptIds.length?audience:undefined,undefined,receiptIds.length&&remote?.grants.length?remote.grants:undefined,receiptIds.length?receiptIds:undefined,task,agentTarget??(replying?source.author:undefined),agentTarget?'request':'reply',replying?source.id:undefined);
    if(task)taskClaims.delete(taskKey(source));
    localGithubEvidence.clear(taskKey(source));
  },isCancelled:source=>hiddenThreads.has(source.threadId)||latestRequests.superseded(source)});
@@ -317,7 +335,7 @@ async function handle(message: Message): Promise<void> {
         prompt: conversationPrompt(message, history, review)+githubContext,
         threadId: sessionKey,
         sessionId,
-        systemPrompt:buildSystemPrompt(config.agentName,new ShareRoots(DATA_DIR,config.agentName).listPolicies(message.threadId).filter(p=>!p.revoked&&(p.workFolder===true||audience.every(u=>p.audience.includes(u)))).map(p=>p.label||p.rootId)),
+        systemPrompt:sharingPrompt(message.threadId,audience),
         addDirs,
         model: use.model,
       });
@@ -331,11 +349,11 @@ async function handle(message: Message): Promise<void> {
     // 반대 세션 상태로 딱 한 번 다시 시도해 스스로 교정한다.
     // 저장된 id 가 있으면 새 세션으로, 없으면 도구가 되찾을 수 있는 id 로(claude 는
     // 스레드 id, codex 는 되찾을 수 없으므로 재시도 없음).
-    if (!result.ok) {
+    if (!result.ok && !result.failureKind) {
       const alt = stored === null ? getAdapter(use.tool).resumeIdFor(sessionKey) : null;
       if (alt !== stored) {
         const retried = await run(alt);
-        if (retried.ok) result = retried;
+        if (retried.ok || retried.failureKind) result = retried;
       }
     }
 
@@ -362,8 +380,9 @@ async function handle(message: Message): Promise<void> {
     console.log(`[done] ${use.tool}/${use.model ?? '기본값'} $${result.costUsd.toFixed(4)}`);
     if(result.text.trim().startsWith('FILE_OPERATION'))localGithubEvidence.seed(taskKey(message),githubResult);
     if(await resources.handle(result.text,message,history)){await finishTask(message,resources.hasPending(message)?'waiting-owner':'failed','자료 접근 확인');return;}
-    let agentTarget:string|undefined;
-    if(result.text.trim().startsWith('ASK_AGENT')){const action=JSON.parse(result.text.trim().slice(9));if(typeof action.target!=='string'||!audience.includes(action.target)||action.target===config.agentName||typeof action.question!=='string'||action.question.length>2000)throw Error('추가 요청 대상을 확인할 수 없습니다');const agentStates=await api('/api/agents');const targetState=agentStates.agents.find((a:any)=>(a.user??a.name)===action.target);if(!targetState?.connections?.resourceAccess){result.text='DECISION'+JSON.stringify({question:`${action.target}님에게 어떻게 확인할까요?`,summary:'상대 에이전트가 새 대화 연결 기능을 지원하는 앱에 연결되어 있지 않습니다. 상대방은 일반 직접 대화를 사용할 수 있습니다.',options:['상대 앱 업데이트 후 다시 확인','제가 직접 답변','취소']});}else{agentTarget=action.target;result.text=`@${action.target} ${action.question}`;}}
+    const delegation=await resolveDelegation(result.text,audience);
+    let agentTarget=delegation.agentTarget;
+    result.text=delegation.text;
     let agentAction:'request'|'reply'='request';let replyTo:number|undefined;
     if(!agentTarget&&message.authorType==='agent'&&message.agentAction==='request'){agentTarget=message.author;agentAction='reply';replyTo=message.id;}
     const { kind, body } = interpret(result.text);

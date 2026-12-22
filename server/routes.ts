@@ -432,6 +432,9 @@ export function buildApp(db: DatabaseSync, options: {securityLock?:boolean; gith
 
     // 혼잣말이면 그 사람에게만 실시간으로 전달한다 — 조회뿐 아니라 배달도 서버가 거른다.
     broadcast({ type: 'message', message: m }, m.privateTo ?? undefined);
+    if(taskProof || (kind==='decision_result'&&decisionRequestId) || (agentAction==='reply'&&replyTo)){
+      broadcast({type:'tasks-changed',threadId},m.privateTo??undefined);
+    }
     broadcast({ type: 'thread', thread: t });
     res.json(m);
   });

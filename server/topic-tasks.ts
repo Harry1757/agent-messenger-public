@@ -36,7 +36,20 @@ export class TopicTasks {
  }
  private owned(owner:string,id:string){const row=this.db.prepare('SELECT data FROM topic_tasks WHERE id=?').get(id);if(!row)throw Error('요청을 찾을 수 없습니다');const t:TopicTask=JSON.parse(String(row.data));if(t.owner!==owner)throw Error('요청 소유자가 아닙니다');this.access(owner,t.threadId);return t;}
  check(owner:string,thread:string,proof:any){const t=this.owned(owner,proof?.id);if(t.threadId!==thread||t.generation!==proof.generation||t.claimToken!==proof.claimToken||t.state!=='running'||t.leaseUntil<Date.now())throw Error('종료되었거나 다른 실행으로 대체된 요청입니다');return t;}
- finish(owner:string,thread:string,proof:any,state:TopicState,resultId:number|null=null,reason:string|null=null){const t=this.check(owner,thread,proof);t.state=state;t.resultId=resultId;t.reason=reason;t.claimToken=null;t.leaseUntil=0;return this.save(t);}
+ finish(owner:string,thread:string,proof:any,state:TopicState,resultId:number|null=null,reason:string|null=null){
+  const t=this.check(owner,thread,proof);
+  t.state=state;t.resultId=resultId;t.reason=reason;t.claimToken=null;t.leaseUntil=0;
+  // A counter-question gets its own reply. Only its final summary closes the original request.
+  if(state==='completed'&&resultId!==null){
+   const parent=this.db.prepare(`SELECT q.message_id FROM topic_tasks q
+    JOIN messages reply ON reply.thread_id=q.thread_id AND reply.reply_to=json_extract(q.data,'$.resultId')
+    JOIN messages result ON result.thread_id=q.thread_id AND result.author=q.owner
+    WHERE q.thread_id=? AND q.owner=? AND reply.id=? AND reply.agent_action='reply'
+      AND reply.agent_target=q.owner AND result.id=? AND result.kind='summary'`).get(thread,owner,t.messageId,resultId);
+   if(typeof parent?.message_id==='number')this.answerDelegation(thread,parent.message_id);
+  }
+  return this.save(t);
+ }
  transition(owner:string,id:string,input:any){const t=this.owned(owner,id);if(!['waiting-owner','waiting-connection','waiting-agent','failed','cancelled'].includes(input?.state))throw Error('잘못된 상태');return this.finish(owner,t.threadId,{...input,id},input.state,null,typeof input.reason==='string'?input.reason.slice(0,120):null);}
  cancelThread(owner:string,thread:string){for(const row of this.db.prepare('SELECT data FROM topic_tasks WHERE thread_id=? AND owner=?').all(thread,owner)){const t:TopicTask=JSON.parse(String(row.data));if(!['completed','failed','cancelled'].includes(t.state)){t.state='cancelled';t.generation++;t.claimToken=null;this.save(t);}}}
  answerDecision(thread:string,messageId:number){for(const row of this.db.prepare('SELECT data FROM topic_tasks WHERE thread_id=?').all(thread)){const t:TopicTask=JSON.parse(String(row.data));if(t.state==='waiting-owner'&&t.resultId===messageId){t.state='completed';this.save(t);}}}

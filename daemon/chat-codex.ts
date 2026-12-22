@@ -2,6 +2,7 @@ import {mkdtemp,copyFile,chmod,rm} from 'node:fs/promises';
 import {tmpdir,homedir} from 'node:os';
 import {join} from 'node:path';
 import {spawn} from 'node:child_process';
+import {codexLimitNotice,type LimitSnapshot} from './codex-limit.ts';
 import {resolveInvocation} from './process.ts';
 import type {AdapterResult} from './adapters/index.ts';
 
@@ -17,6 +18,9 @@ export async function chatCodex(command:string,cwd:string,prompt:string,model?:s
  const p=spawn(invocation.command,invocation.args,{cwd,env:{...process.env,CODEX_HOME:isolated},stdio:['pipe','pipe','ignore'],windowsHide:true});
  const closed=new Promise<void>(resolve=>p.once('close',()=>resolve()));
  let next=0,buffer='',answer='',observed='';
+ let limits:LimitSnapshot|undefined;
+ let terminalError:any;
+ let limitNotice:string|undefined;
  const pending=new Map<number,{resolve:(x:any)=>void;reject:(x:Error)=>void}>();
  let finish:(x:any)=>void=()=>{};
  const completed=new Promise<any>(r=>{finish=r});
@@ -24,7 +28,20 @@ export async function chatCodex(command:string,cwd:string,prompt:string,model?:s
  const fail=(error:Error)=>{for(const x of pending.values())x.reject(error);pending.clear();finish({error:error.message});};
  p.on('error',fail);p.on('exit',()=>fail(Error('대화 실행이 종료되었습니다')));
  p.stdout.on('data',d=>{buffer+=d;let i;while((i=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,i);buffer=buffer.slice(i+1);let m:any;try{m=JSON.parse(line)}catch{continue}
-  if(m.id!==undefined && pending.has(m.id)){const q=pending.get(m.id)!;pending.delete(m.id);m.error?q.reject(Error(m.error.message)):q.resolve(m.result);continue;}
+  if(m.method==='account/rateLimits/updated'){
+   const update=m.params?.rateLimits;
+   if(update&&(!update.limitId||update.limitId==='codex')){
+    limits={...limits,...Object.fromEntries(Object.entries(update).filter(([,v])=>v!=null))};
+   }
+  }
+  // A retry in progress is not a failure. Wait for the turn's final status.
+  if(m.method==='error'&&m.params?.willRetry===false)terminalError=m.params.error;
+  if(m.id!==undefined && pending.has(m.id)){
+   const q=pending.get(m.id)!;pending.delete(m.id);
+   if(m.error){limitNotice=codexLimitNotice(m.error,limits);q.reject(Error(limitNotice??m.error.message));}
+   else q.resolve(m.result);
+   continue;
+  }
   // Never fulfill model-initiated requests (including permission or dynamic tool calls).
   if(m.id!==undefined && m.method){p.stdin.write(JSON.stringify({id:m.id,error:{code:-32601,message:'Tools are disabled for messenger chat'}})+'\n');continue;}
   if(m.method==='item/completed' && m.params?.item?.type==='agentMessage')answer=m.params.item.text;
@@ -45,9 +62,16 @@ export async function chatCodex(command:string,cwd:string,prompt:string,model?:s
   observed=t.model;
   await rpc('turn/start',{threadId:t.thread.id,environments:[],input:[{type:'text',text:prompt,text_elements:[]}]});
   const result=await completed;
-  if(result.error || result.status==='failed' || !answer.trim())throw Error(result.error?.message??result.error??'대화 응답이 비어 있습니다');
+  if(result.error || result.status==='failed' || !answer.trim()){
+   const error=result.error;
+   const combined=terminalError&&typeof error==='object'&&error?
+    {...terminalError,...error,codexErrorInfo:error.codexErrorInfo??terminalError.codexErrorInfo,
+     additionalDetails:[error.additionalDetails,terminalError.message,terminalError.additionalDetails].filter(Boolean).join(' ')}:error;
+   limitNotice=codexLimitNotice(combined,limits)??codexLimitNotice(terminalError,limits);
+   throw Error(limitNotice??result.error?.message??terminalError?.message??result.error??'대화 응답이 비어 있습니다');
+  }
   return {ok:true,text:answer,costUsd:0,sessionId:null,error:null,observedModels:[observed],modelSource:'response'};
- }catch(e){return {ok:false,text:'',costUsd:0,sessionId:null,error:(e as Error).message};}
+ }catch(e){return {ok:false,text:'',costUsd:0,sessionId:null,error:limitNotice??(e as Error).message,...(limitNotice?{failureKind:'codex-limit' as const}:{})};}
  finally{
   clearTimeout(timer);p.kill();
   // Windows holds the working directory until the child process has actually exited.

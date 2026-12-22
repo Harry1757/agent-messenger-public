@@ -50,3 +50,91 @@ test('undeclared package or changed package identity requires owner selection',a
  await new ResourceRunner(f.options).handle('FILE_OPERATION{"operation":"read","project":"design-kit","path":"drawer.ts"}',f.source,[f.source]);assert.equal(f.contexts.length,0);assert.equal(f.store.listOwned('alice')[0].status,'waiting-owner');
 }finally{f.cleanup();}});
 test('scoped package name is resolved without treating it as an arbitrary filesystem path',async()=>{const f=fixture();try{const kit=path.join(f.dir,'kit');fs.mkdirSync(kit);fs.writeFileSync(path.join(kit,'package.json'),JSON.stringify({name:'@team/design-kit'}));fs.writeFileSync(path.join(kit,'drawer.ts'),'export const Drawer = true');fs.writeFileSync(path.join(f.project,'package.json'),JSON.stringify({dependencies:{'@team/design-kit':'file:../kit'}}));await new ResourceRunner(f.options).handle('FILE_OPERATION{"operation":"read","project":"@team/design-kit","path":"drawer.ts"}',f.source,[f.source]);assert.equal(f.contexts.length,1);}finally{f.cleanup();}});
+
+test('single shared file accepts its exact name or empty path and never reads siblings',async()=>{
+ for(const relative of ['a.txt','','b.txt','nested/a.txt','../a.txt','a.txt/']){
+  const f=fixture(false);
+  try{
+   fs.writeFileSync(path.join(f.project,'b.txt'),'not shared');
+   f.roots.register(path.join(f.project,'a.txt'),'file',['alice','bob'],f.thread.id);
+   const text='FILE_OPERATION'+JSON.stringify({operation:'read',project:'a.txt',path:relative});
+   await new ResourceRunner(f.options).handle(text,f.source,[f.source]);
+   if(relative==='a.txt'||relative===''){
+    assert.equal(f.contexts.length,1,relative);
+    assert.match(f.contexts[0],/Verified local evidence/);
+    assert.equal(f.store.listOwned('alice')[0].path,'');
+    assert.equal(f.store.listOwned('alice')[0].status,'completed');
+   }else{
+    assert.equal(f.contexts.length,0,relative);
+    assert(!f.results.some(x=>x.ids.length));
+   }
+  }finally{f.cleanup();}
+ }
+});
+
+test('mixed file and delegation commands never run partially or report an access error',async()=>{
+ const f=fixture();
+ try{
+  await new ResourceRunner(f.options).handle(request+'\nASK_AGENT{"target":"bob","question":"compare"}',f.source,[f.source]);
+  assert.equal(f.calls.length,0);
+  assert.match(f.results.at(-1).result.body,/명령 형식/);
+  assert.doesNotMatch(f.results.at(-1).result.body,/경로|설정/);
+ }finally{f.cleanup();}
+});
+
+test('file alias cannot override a changed audience, exclusion or sensitive-content approval',async()=>{
+ for(const mode of ['audience','excluded','sensitive']){
+  const f=fixture(false);
+  try{
+   const file=path.join(f.project,'a.txt');
+   if(mode==='sensitive')fs.writeFileSync(file,'token="ghp_'+'x'.repeat(32)+'"');
+   const p=f.roots.register(file,'file',mode==='audience'?['alice']:['alice','bob'],f.thread.id);
+   if(mode==='excluded')f.roots.setExcluded(p.id,['']);
+   await new ResourceRunner(f.options).handle('FILE_OPERATION{"project":"a.txt","path":"a.txt","operation":"read"}',f.source,[f.source]);
+   assert.equal(f.contexts.length,0);
+   if(mode==='excluded')assert.equal(f.store.listOwned('alice').length,0);
+   else assert.equal(f.store.listOwned('alice')[0].status,'waiting-owner');
+  }finally{f.cleanup();}
+ }
+});
+
+test('a follow-up agent question carries proof for its final text and audience',async()=>{
+ const f=fixture();
+ try{
+  const ask='ASK_AGENT{"target":"bob","question":"compare"}';
+  f.options.answer=async()=>ask;
+  f.options.resolveDelegation=async(text,audience)=>{
+   assert.equal(text,ask);
+   assert.deepEqual([...audience].sort(),['alice','bob']);
+   return {agentTarget:'bob',text:'@bob compare'};
+  };
+  const publish=f.options.publish;
+  f.options.publish=async(s,r,ids,a,target)=>{
+   assert.equal(target,'bob');
+   await publish(s,r,ids,a);
+  };
+  await new ResourceRunner(f.options).handle(request,f.source,[f.source]);
+  assert.equal(f.results[0].result.body,'@bob compare');
+  assert.equal(f.store.listOwned('alice')[0].status,'completed');
+ }finally{f.cleanup();}
+});
+
+test('messenger pending limit and a model limit after reading have separate notices',async()=>{
+ const {ResourceAnswerError}=await import('../daemon/resource-runner.ts');
+ for(const phase of ['request','answer']){
+  const f=fixture();
+  try{
+   const api=f.options.api;
+   f.options.api=async(url,method,body)=>{
+    if(phase==='request'&&url.endsWith('/resources')&&method==='POST')throw Error('대기 자료 요청 한도를 넘었습니다');
+    return api(url,method,body);
+   };
+   f.options.answer=async()=>{throw new ResourceAnswerError('Codex 제한 (429) · 45초 후 다시 요청해 주세요.');};
+   await new ResourceRunner(f.options).handle(request,f.source,[f.source]);
+   const answer=f.results.at(-1).result.body;
+   assert.match(answer,phase==='request'?/메신저.*32건/:/Codex.*429.*45초/);
+   assert.doesNotMatch(answer,/프로젝트 식별|공유 허용/);
+   assert(!f.results.some(x=>x.ids.length));
+  }finally{f.cleanup();}
+ }
+});

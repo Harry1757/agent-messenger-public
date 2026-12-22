@@ -71,3 +71,25 @@ test('resumed task stays running while any related resource is still active',()=
  assert.equal(f.store.pending(f.thread.id),true);assert.equal(f.store.check('owner',f.thread.id,resumed).state,'running');
  }finally{f.db.close();}
 });
+
+test('final answer after a counter-question settles only its own delegation chain',()=>{
+ const {db,thread:t,message,store}=fixture();
+ try {
+  upsertUser(db,'peer','peer');
+  addMessage(db,{threadId:t.id,author:'owner',authorType:'human',kind:'text',body:'@peer joined',direct:true});
+  const ask=(author:string,agentTarget:string)=>addMessage(db,{threadId:t.id,author,authorType:'agent',kind:'text',body:'question',agentTarget,agentAction:'request'});
+  const root=store.begin('owner',t.id,message.id).task;
+  const q=ask('owner','peer');
+  store.finish('owner',t.id,root,'waiting-agent',q.id);
+  const other=store.begin('peer',t.id,q.id).task;
+  const counter=ask('peer','owner');
+  store.finish('peer',t.id,other,'waiting-agent',counter.id);
+  const reply=addMessage(db,{threadId:t.id,author:'owner',authorType:'agent',kind:'summary',body:'answer',agentTarget:'peer',agentAction:'reply',replyTo:counter.id});
+  store.answerDelegation(t.id,counter.id);
+  assert.equal(store.pending(t.id),true);
+  const final=store.begin('peer',t.id,reply.id).task;
+  const result=addMessage(db,{threadId:t.id,author:'peer',authorType:'agent',kind:'summary',body:'comparison'});
+  store.finish('peer',t.id,final,'completed',result.id);
+  assert.equal(store.pending(t.id),false);
+ }finally{db.close();}
+});
