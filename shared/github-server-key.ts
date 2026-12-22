@@ -1,2 +1,19 @@
-// Public key pinned to this internal deployment. Private key stays on the server.
-export const GITHUB_SERVER_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAp5X5XzqfDfXy75hs8cdP\nPAyBuub49EmHVqh6vyjC/LxBBd+pkM5q+OGq9tY3wmpQRmAVMuy/rwkXAa0guPw9\n6eozzMiSRZ7vCzCT3OEYBg2qumixCLWGPvjBrKHeT2OtQFv8JoqHYfBBlH56KztH\nDoewDsg8M0sgAn3c3QlVijc8eUyrNs/uPdIrl/iZCcEyM5a7RSke45vgPcO+eMoi\nkLYkgxDYo+5zJfPgNVmRwqJUJMAFW++vsM7ZSiwOlRvPPOMzHk581veMz4GGogYJ\nxGteRjIofI3Tjjd4gN/ltVJyoe6HKN69LlTZG/PiZ4EgjZVI8mG9sCVH/q7sqKt9\n4nLnIx5SqRMX+BIbLy6ttv9rknFYIgQQIFX0xTLuVjChfHla1I3OYmd8XVfliGeS\nYoi66uuZ7obAc9fKycQayT1yyPBLfUbVvlrVKFr09Mt5PnpfA40uxAfObwi8RCzc\nf/LxC79QupyOkuWB0B4Oy/03hv/BFxJg3sydKJKlayZDAgMBAAE=\n-----END PUBLIC KEY-----\n";
+import {createPublicKey} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+
+export const githubSetupHelp='GitHub 조회에는 팀 서버 전용 github-server.json이 필요합니다. 설치 안내에 따라 신뢰하는 운영자의 공개키와 서버 주소를 확인한 뒤 앱을 다시 시작하세요. 일반 대화는 계속 사용할 수 있습니다.';
+
+// Trust comes from the local operator-provided file, never from a remote message or challenge.
+export function githubServerKey(home:string,serverUrl:string){
+ try{
+  const origin=new URL(serverUrl);
+  if(serverUrl!==origin.origin || !(origin.protocol==='https:' ||
+    (origin.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(origin.hostname))))return null;
+  const pin=JSON.parse(readFileSync(join(home,'github-server.json'),'utf8'));
+  if(pin.serverUrl!==origin.origin||typeof pin.publicKey!=='string'||!pin.publicKey.startsWith('-----BEGIN PUBLIC KEY-----'))return null;
+  const key=createPublicKey(pin.publicKey);
+  if(key.asymmetricKeyType!=='rsa'||(key.asymmetricKeyDetails?.modulusLength??0)<2048)return null;
+  return key;
+ }catch{return null;}
+}

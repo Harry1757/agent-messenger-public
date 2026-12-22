@@ -5,7 +5,7 @@ import type { Express } from 'express';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const daemon = 'agent-messenger.zip';
-const artifacts = /^(?:agent-messenger-(?:[\w.+-]+-)?(?:win-x64\.exe|mac-arm64\.dmg)(?:\.blockmap)?|latest(?:-mac)?\.yml|version\.json)$/;
+const artifacts = /^(?:agent-messenger-(?:[\w.+-]+-)?(?:win-x64\.exe|mac-arm64\.(?:dmg|zip))(?:\.blockmap)?|latest(?:-mac)?\.yml|version\.json)$/;
 
 async function available(path: string) {
   try {
@@ -33,8 +33,9 @@ export function mountDownloads(app: Express, root = process.cwd()) {
     return null;
   }
 
-  async function installer(target: string) {
-    const file = await find(['agent-messenger-' + version + '-' + target, 'agent-messenger-' + target]);
+  async function installer(...targets: string[]) {
+    const file = await find([version + '-', ''].flatMap(prefix =>
+      targets.map(target => 'agent-messenger-' + prefix + target)));
     return file?.url ?? null;
   }
 
@@ -44,7 +45,7 @@ export function mountDownloads(app: Express, root = process.cwd()) {
   });
   app.get('/downloads/available.json', async (_req, res) => {
     const [mac, windows, zip] = await Promise.all([
-      installer('mac-arm64.dmg'), installer('win-x64.exe'), available(join(downloads, daemon)),
+      installer('mac-arm64.zip', 'mac-arm64.dmg'), installer('win-x64.exe'), available(join(downloads, daemon)),
     ]);
     res.json({ mac, windows, daemon: zip ? '/downloads/' + daemon : null });
   });
@@ -57,7 +58,7 @@ export function mountDownloads(app: Express, root = process.cwd()) {
     const name = req.params.name;
     const file = artifacts.test(name) && await find([name]);
     if (!file) return res.sendStatus(404);
-    if (/\.(exe|dmg)$/.test(name)) res.attachment(name);
+    if (/\.(exe|dmg|zip)$/.test(name)) res.attachment(name);
     res.sendFile(file.path);
   });
   app.use('/downloads/apps', (_req, res) => res.sendStatus(404));

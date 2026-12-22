@@ -24,7 +24,9 @@ npm run package:app -- --win nsis --x64 --publish never
 
 결과는 `release/`에 생성됩니다. macOS는 임시 서명을 사용합니다. 공개 저장소에 완성된 설치 파일은 포함하지 않습니다. 운영자가 설치·삭제·로그인·알림을 대상 PC에서 확인한 뒤 서버의 `app-downloads/`에 배치해야 합니다.
 
-업데이트는 연결한 서버의 `/downloads/apps/`에서 확인합니다. `package.json`의 배포 URL은 로컬 예시이므로 실제 배포 시 운영 서버 주소로 설정합니다. Windows 자동 업데이트는 사용자의 재시작 선택과 데몬 작업 상태 확인을 거칩니다. macOS 정식 자동 교체에는 별도 서명 구성이 필요합니다.
+Windows는 연결한 서버의 `/downloads/apps/`에서 업데이트를 확인합니다. 사용자가 재시작을 선택한 뒤 데몬 작업이 끝나면 설치합니다. Mac 공개판은 메뉴에서 [정식 릴리스](https://github.com/Harry1757/agent-messenger-public/releases/latest)를 직접 열며, 팀 서버에서 업데이트를 내려받지 않습니다.
+
+공개 Mac ZIP은 로컬에서 만든 임시 서명 DMG와 별도로 배포합니다. 배포본에는 Developer ID 서명과 Apple 공증 티켓이 필요합니다. 대상은 macOS 15 이상을 쓰는 Apple Silicon Mac입니다. [설치 및 실행 요건](../docs/mac-install.md)을 확인하세요.
 
 ## 패키지 실행 확인
 

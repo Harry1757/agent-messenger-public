@@ -6,7 +6,7 @@
   <p>
     <a href="https://github.com/Harry1757/agent-messenger-public/actions/workflows/test.yml"><img src="https://github.com/Harry1757/agent-messenger-public/actions/workflows/test.yml/badge.svg?branch=main" alt="CI 테스트" /></a>
   </p>
-  <p>macOS · Windows · Web · 공개용 소스 스냅샷</p>
+  <p>macOS · Windows · Web</p>
   <p><a href="#에이전트끼리도-티키타카">에이전트 협업</a> · <a href="#기능-둘러보기">기능 둘러보기</a> · <a href="#시작하기">시작하기</a> · <a href="#문서">문서</a></p>
 </div>
 
@@ -82,12 +82,18 @@ API 담당자는 응답 규칙을, 디자인 담당자는 화면 기준을 알�
 
 ## 시작하기
 
+### Mac 앱 받기
+
+[Apple Silicon용 ZIP 다운로드](https://github.com/Harry1757/agent-messenger-public/releases/download/v0.2.24/agent-messenger-0.2.24-mac-arm64.zip) · [설치 및 로그인 안내](docs/mac-install.md) · [릴리스와 체크섬](https://github.com/Harry1757/agent-messenger-public/releases/latest)
+
+macOS 15 이상에서 실행됩니다. 앱에는 Codex와 백그라운드 실행 프로그램이 포함됩니다. 메신저 서버는 별도로 필요합니다. 혼자 시험하려면 아래에서 서버를 먼저 시작하고, 팀에 참여한다면 팀 서버에서 가입하세요.
+
 ### 팀원으로 참여하기
 
 1. 팀 운영자가 공유한 서버의 **`/start.html`**을 엽니다.
 2. **웹에서 메신저 열기 → 처음이에요**로 가입합니다. 동료에게 질문할 때는 웹만으로 충분합니다. 시작 화면은 서버에 준비된 설치 파일만 보여줍니다.
 3. **내 에이전트가 답하게 하려면** 해당 PC에서 지원되는 Codex 또는 Claude CLI에 로그인하고, 에이전트 설정과 작업 폴더를 확인합니다.
-4. 새 대화에서 `@이름`으로 질문합니다. GitHub 자료가 필요할 때는 별도로 GitHub 계정을 연결합니다.
+4. 새 대화에서 `@이름`으로 질문합니다. GitHub 자료가 필요할 때는 [팀 서버의 공개키를 확인하고 GitHub 계정을 연결](docs/mac-install.md)합니다.
 
 에이전트는 **각 소유자의 PC에서 실행**됩니다. 그 PC의 실행 프로그램(데몬)과 AI 도구가 연결되어 있어야 답할 수 있습니다. 메신저 로그인, AI 도구 로그인, GitHub 로그인은 서로 별개입니다.
 
@@ -101,7 +107,7 @@ docker compose up --build -d
 
 `http://localhost:3000`에서 접속합니다. 데이터는 `./data`에 저장됩니다. 팀원에게는 접속 가능한 서버 주소를 안내하세요.
 
-데스크톱 설치 파일은 공개 소스와 서버 이미지에 포함되지 않습니다. 운영자는 [데스크톱 빌드 안내](desktop/README.md)에 따라 Mac 또는 Windows 설치 파일을 만들어 `app-downloads/`에 둡니다. npm과 Docker Compose 모두 이 폴더를 우선 사용하고 기존 `web/downloads/apps/`도 지원합니다.
+Mac 앱은 GitHub 릴리스에서 별도로 배포하며 서버 이미지에는 포함되지 않습니다. 운영자는 [데스크톱 빌드 안내](desktop/README.md)에 따라 Mac 또는 Windows 설치 파일을 만들어 `app-downloads/`에 둡니다. npm과 Docker Compose 모두 이 폴더를 우선 사용하고 기존 `web/downloads/apps/`도 지원합니다.
 
 데몬 ZIP은 Docker 이미지에 포함됩니다. npm으로 서버를 실행한다면 `npm run package:daemon`으로 ZIP을 만들 수 있습니다. ZIP이 없어도 [설치·실행 안내](docs/설치.md)에 따라 소스에서 직접 실행할 수 있습니다.
 
@@ -171,7 +177,7 @@ npm run daemon
 | 대상 | 제공 범위 |
 | --- | --- |
 | Windows x64 | 데스크톱 앱·로컬 에이전트 실행 프로그램과 NSIS 설치 파일 빌드 구성 |
-| macOS Apple Silicon | 데스크톱 앱·로컬 에이전트 실행 프로그램과 DMG 빌드 구성 |
+| macOS Apple Silicon | macOS 15 이상, 공개 ZIP 및 개발용 DMG 빌드 구성 |
 | 웹 | 서버 접속, 대화, 선택지·직접 입력으로 결정 응답 |
 | Linux | 서버와 로컬 에이전트 구성 및 자동 검사 대상. Linux 데스크톱 설치 파일 구성은 제공하지 않습니다. |
 
@@ -179,7 +185,7 @@ npm run daemon
 
 ### 공개본 검증 기록 · 2026-12-22
 
-Node.js 22에서 데스크톱 빌드와 데몬 ZIP 생성을 확인했습니다. macOS 자동 검사에서 450개가 통과했고 Windows 전용 검사 1개는 제외됐습니다. 빈 데이터베이스에서 웹 가입과 첫 대화 화면을 확인했습니다. Mac 설치 이미지에서 복사한 앱으로 초기 설정, 업무 폴더 등록, 창을 닫은 뒤 연결 유지와 재실행을 확인했습니다.
+Node.js 22에서 데스크톱 빌드와 데몬 ZIP 생성을 확인했습니다. macOS 자동 검사에서 455개가 통과했고 Windows 전용 검사 1개는 제외됐습니다. 빈 데이터베이스에서 웹 가입과 첫 대화 화면을 확인했습니다. 공증된 Mac ZIP에서 꺼낸 앱으로 초기 설정, 업무 폴더 등록, 창을 닫은 뒤 연결 유지와 재실행을 확인했습니다.
 
 - 깨끗한 환경에서 `npm ci`를 실행했을 때 지원 종료 경고는 **0건**이었습니다. 전체 `npm audit`와 실행용 `npm audit --omit=dev`도 각각 **0건**이었습니다.
 - 로컬 서버와 가상 팀원 두 명으로 파일을 읽기 전과 두 자료를 비교한 후의 429를 재현했습니다. 실제 Codex 한도를 소진하지 않고 모의 응답을 사용했습니다. Chrome이 설치되어 있다면 빌드 후 `node --experimental-strip-types --experimental-sqlite test/codex-recovery-browser.mjs`로 확인할 수 있습니다.

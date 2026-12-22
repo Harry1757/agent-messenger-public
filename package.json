@@ -1,6 +1,6 @@
 {
   "name": "agent-messenger",
-  "version": "0.2.23",
+  "version": "0.2.24",
   "private": true,
   "type": "module",
   "engines": {
@@ -74,7 +74,8 @@
     },
     "files": [
       "desktop-dist/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/node-notifier/**"
     ],
     "mac": {
       "icon": "build/icon.icns",
@@ -87,7 +88,10 @@
         }
       ],
       "identity": "-",
-      "category": "public.app-category.productivity"
+      "category": "public.app-category.productivity",
+      "appId": "io.github.harry1757.agentmessenger",
+      "minimumSystemVersion": "15.0",
+      "publish": null
     },
     "win": {
       "icon": "build/icon.ico",

@@ -33,3 +33,20 @@ test('failed command repair stops without returning executable text or retrying 
  assert.equal(limited.failureKind,'codex-limit');
  assert.equal(calls,3);
 });
+
+test('Claude 로그인 실패는 안전 옵션 오류와 분리하고 원문을 노출하지 않는다',async t=>{
+ const child=await import('node:child_process');
+ const {syncBuiltinESMExports}=await import('node:module');
+ const fake=t.mock.method(child.default,'execFile',(_cmd,_args,_options,done)=>{
+  done(Error('exit 1'),'Not logged in · Please run /login','private-test-value');
+  return {};
+ });
+ syncBuiltinESMExports();
+ try{
+  const result=await runAgent({tool:'claude',command:'mock-claude',cwd:process.cwd(),sessionId:null,threadId:'test',prompt:'hello',systemPrompt:'',addDirs:[]});
+  assert.equal(result.failureKind,'authentication');
+  assert.match(result.error!,/USER.*claude auth status.*claude auth login/);
+  assert.doesNotMatch(result.error!,/private-test-value/);
+  assert.equal(fake.mock.callCount(),1);
+ }finally{t.mock.restoreAll();syncBuiltinESMExports();}
+});

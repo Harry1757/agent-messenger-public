@@ -59,6 +59,8 @@ try{
    },project);
    let page=await app.firstWindow({timeout:10000});
    if(first){
+    assert.equal(await page.locator('#server').inputValue(),'http://localhost:3000');
+    assert.equal(await page.locator('#tool').inputValue(),'codex');
     await page.locator('#server').fill(base);
     await page.locator('#name').fill(account.name);
     await page.locator('#password').fill(account.password);

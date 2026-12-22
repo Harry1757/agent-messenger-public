@@ -11,10 +11,18 @@ import {NotificationLinks,toastXml} from './notification-links.ts';
 import {APP_ID,TOAST_ACTIVATOR_ID,ensureNotificationShortcut} from './windows-notification-registration.ts';
 import {revealWindow} from './notification-window.ts';
 import {dismissNotifications} from './notification-cleanup.ts';
+import {githubServerKey,githubSetupHelp} from '../shared/github-server-key.ts';
 import {startUpdates} from './updates.ts';
 import {ShareRoots} from '../daemon/share-roots.ts';
 import type {Message} from '../shared/types.ts';
-const dataDir=process.env.AGENT_MESSENGER_HOME || join(homedir(),'.agent-messenger');
+// Keep the public Mac app's profile separate from other installations.
+const publicMac=process.platform==='darwin'&&app.isPackaged;
+if(publicMac&&!app.commandLine.hasSwitch('user-data-dir')){
+ const profile=join(app.getPath('appData'),'Agent Messenger Public');
+ mkdirSync(profile,{recursive:true,mode:0o700});
+ app.setPath('userData',profile);
+}
+const dataDir=process.env.AGENT_MESSENGER_HOME || join(homedir(),publicMac?'.agent-messenger-public':'.agent-messenger');
 const configPath=join(dataDir,'config.json');
 const notificationLinks=new NotificationLinks(join(dataDir,'notification-links.json'));
 function rememberNotification(id:string,url:string){if(config)try{notificationLinks.save(id,config.agentName,url,config.serverUrl);}catch(e){console.error('알림 대화 연결 저장 실패',e);}}
@@ -26,6 +34,10 @@ let quitting=false;
 let updates:ReturnType<typeof startUpdates>|null=null;
 function menu(){tray.setContextMenu(Menu.buildFromTemplate([{label:'메신저 열기',click:()=>show()},{label:'GitHub 연결',click:()=>void connectGithub()},{label:'내 결정 요청함',click:()=>show(config?.serverUrl+'/decisions.html')},{type:'separator'},{label:`버전 ${app.getVersion()}`,enabled:false},{label:updates?.label||'업데이트 확인',click:()=>void updates?.check()},{type:'separator'},{label:'완전히 종료',click:()=>app.quit()}]));}
 async function connectGithub(){
+ if(!config||!githubServerKey(dataDir,config.serverUrl)){
+  await dialog.showMessageBox({type:'info',message:'GitHub 서버 설정 확인',detail:githubSetupHelp});
+  return;
+ }
  let detail='GitHub의 이슈·PR·커밋 이력을 확인할 때 본인 계정을 연결해 주세요. 일반 대화와 허용된 로컬 폴더 읽기는 GitHub 연결 없이 가능합니다.';
  if(config)try{const r=await fetch(`${config.serverUrl}/api/github/status`,{headers:{Authorization:`Bearer ${config.token}`},signal:AbortSignal.timeout(5000)});const state=await r.json();if(r.ok&&state?.login)detail=`현재 연결된 GitHub 계정: ${state.login}\n다른 계정으로 바꾸려면 로그인을 실행해 주세요.`;}catch{}
  const choice=await dialog.showMessageBox({type:'info',title:'GitHub 연결',message:'본인 GitHub 계정 연결',detail:detail+'\n로그인 완료 후 5분 이내 자동 반영됩니다. 앱을 다시 시작하면 바로 확인합니다.',buttons:['로그인 창 열기','GitHub CLI 설치 페이지','닫기'],defaultId:0,cancelId:2});
@@ -138,7 +150,7 @@ ipcMain.handle('setup:folder',async event=>{trustedSetup(event);const result=awa
 ipcMain.handle('setup:save',async(event,data)=>{
  trustedSetup(event);
  try{
-  const url=new URL(String(data.serverUrl));if(!['http:','https:'].includes(url.protocol))throw new Error('서버 주소를 확인하세요');
+  const url=new URL(String(data.serverUrl));if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash||url.pathname!=='/')throw new Error('서버 주소는 경로와 로그인 정보 없이 입력하세요.');
   if(!['codex','claude'].includes(data.tool)||typeof data.workspace!=='string'||!existsSync(data.workspace))throw new Error('에이전트와 작업 폴더를 선택하세요');
   const response=await fetch(new URL('/api/login',url),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:data.name,password:data.password}),signal:AbortSignal.timeout(15000)});
   const user=await response.json();if(!response.ok)throw new Error(user.error||'로그인 실패');

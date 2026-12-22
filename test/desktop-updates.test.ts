@@ -54,3 +54,14 @@ test('같은 업데이트만 캐시에서 재사용하고 버전·파일·체크
  rmSync(file);
  assert.equal(await verify(),null);
 });
+
+test('공개 Mac 앱은 로컬 업데이트 서버를 조회하지 않고 요청 시 공개 릴리스만 연다', async()=>{
+ const opened:string[]=[];
+ const module={exports:{} as any};
+ runInNewContext(code,{module,exports:module.exports,process:{platform:'darwin',env:{}},URL,console,
+  require:(name:string)=>name==='electron-updater'?{}:{app:{isPackaged:true},shell:{openExternal:(url:string)=>opened.push(url)}}});
+ const updates=module.exports.startUpdates({serverUrl:'http://localhost:3000'});
+ assert.deepEqual(opened,[]);
+ await updates.check();
+ assert.deepEqual(opened,['https://github.com/Harry1757/agent-messenger-public/releases/latest']);
+});

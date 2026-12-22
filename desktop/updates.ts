@@ -3,6 +3,11 @@ import {autoUpdater} from 'electron-updater';
 
 /** 설치는 자동 종료 시 실행하지 않는다. 사용자가 재시작을 선택하고 데몬이 비었을 때만 한다. */
 export function startUpdates(options:{serverUrl:string; prepare:()=>Promise<boolean>; changed:(label:string)=>void}) {
+  // Public Mac builds are updated manually from a fixed release page.
+  // Don't query a localhost feed before setup or send team details to GitHub.
+  if(process.platform==='darwin'){
+    return {label:'GitHub에서 새 버전 확인',check:()=>shell.openExternal('https://github.com/Harry1757/agent-messenger-public/releases/latest')};
+  }
   let ready=false,checking=false,label='업데이트 확인';
   const updateLabel=(value:string)=>{label=value;options.changed(value);};
   const feed=new URL('/downloads/apps/',options.serverUrl).href;

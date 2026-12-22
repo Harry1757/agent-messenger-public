@@ -91,3 +91,21 @@ test('updater files and ranges work without publishing unrelated files', async t
   writeFileSync(join(legacy, 'private.txt'), 'private');
   assert.equal((await get('/downloads/apps/private.txt')).status, 404);
 });
+
+test('public Mac ZIP is an attachment, honours directory priority and excludes arbitrary ZIPs',async t=>{
+  const {current,legacy,get,files}=await fixture(t);
+  const name=mac.replace(/dmg$/,'zip');
+  mkdirSync(current);
+  mkdirSync(legacy,{recursive:true});
+  writeFileSync(join(legacy,name),'legacy');
+  writeFileSync(join(current,mac),'local');
+  assert.equal((await files()).mac,'/downloads/apps/'+mac);
+  writeFileSync(join(current,name),'public');
+  const result=await files();
+  assert.equal(result.mac,'/downloads/apps/'+name);
+  const response=await get(result.mac);
+  assert.match(response.headers.get('content-disposition')!,/^attachment/);
+  assert.equal(await response.text(),'public');
+  writeFileSync(join(current,'personal.zip'),'excluded');
+  assert.equal((await get('/downloads/apps/personal.zip')).status,404);
+});

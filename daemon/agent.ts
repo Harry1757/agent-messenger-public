@@ -19,6 +19,9 @@ async function runOnce(o:RunOptions):Promise<AdapterResult>{
   if(o.tool!=='claude')throw Error('지원하지 않는 대화 도구입니다');
   const r=await runCommand(o.command,chatClaudeArgs(o),{cwd,timeout:180000});
   const parsed=getAdapter('claude').parseOutput(r.stdout||r.stderr);
+  if(r.error&&/not logged in|please run \/login/i.test(r.stdout+'\n'+r.stderr)){
+   return {ok:false,text:'',costUsd:0,sessionId:null,error:'Claude 로그인이 필요합니다. 실행 환경의 USER를 확인하고 터미널에서 claude auth status 확인 후 claude auth login을 실행하세요.',failureKind:'authentication'};
+  }
   if(r.error)return {ok:false,text:'',costUsd:0,sessionId:null,error:'Claude 대화 실행 실패. 안전한 대화 옵션을 지원하는 최신 CLI인지 확인해 주세요.'};
   return {...parsed,sessionId:null};
  }catch(e){return {ok:false,text:'',costUsd:0,sessionId:null,error:(e as Error).message};}
