@@ -110,9 +110,6 @@
       "include": "build/windows-installer.nsh"
     },
     "artifactName": "agent-messenger-${version}-${os}-${arch}.${ext}",
-    "toolsets": {
-      "nsis": "1.2.1"
-    },
     "publish": [
       {
         "provider": "generic",

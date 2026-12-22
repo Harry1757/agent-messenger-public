@@ -8,8 +8,8 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -34,6 +34,9 @@ jobs:
         run: |
           npm.cmd run package:app -- --win nsis --x64 --publish never
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $installer = Get-Item "release/agent-messenger-$version-win-x64.exe" -ErrorAction Stop
+          if ($installer.Length -eq 0) { throw 'Empty NSIS installer' }
           $resources = 'release/win-unpacked/resources'
           foreach ($path in @('app.asar','app.asar.unpacked/desktop-dist/daemon.mjs')) {
             if (!(Test-Path "$resources/$path" -PathType Leaf)) { throw "Missing $path" }
@@ -54,7 +57,7 @@ jobs:
           npm.cmd ci --omit=dev
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm.cmd run doctor
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: daemon-${{ matrix.os }}
           path: web/downloads/agent-messenger.zip

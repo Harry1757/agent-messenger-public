@@ -41,5 +41,5 @@ node --experimental-strip-types --experimental-sqlite test/packaged-mac.mjs "/�
 ## 의존성 변경 시 확인할 사항
 
 - 빌드에는 Node.js 22.12 이상이 필요합니다. 22 LTS 최신 패치를 권장합니다. `npm ci`, `npm ls --all`, `npm audit`, `npm audit --omit=dev`를 실행한 뒤 대상 운영체제에서 설치 파일을 빌드하세요.
-- Windows 설치 형식은 NSIS입니다. 빌드 도구의 간접 의존성인 `temp`는 종료할 때 `rimraf.sync`를 사용합니다. 다른 설치 형식에 과거의 비동기 콜백 방식이 필요하면 해당 경로를 다시 검증하세요.
+- Windows에서는 electron-builder 기본 NSIS 실행 파일로 설치 프로그램을 만듭니다. 별도 도구 모음 1.2.1의 `makensis.cmd`를 지정하면 Windows에서 따옴표가 포함된 빌드 인수 해석에 실패했습니다. 빌드 도구의 간접 의존성인 `temp`는 종료할 때 `rimraf.sync`를 사용합니다. 다른 설치 형식에 과거의 비동기 콜백 방식이 필요하면 해당 경로를 다시 검증하세요.
 - 업데이트 도구가 다운로드한 버전과 파일 정보를 비교하는 곳에만 `fast-deep-equal`을 사용합니다. `test/desktop-updates.test.ts`에서 같은 파일의 재사용과 버전·크기·체크섬·경로 변경을 확인합니다.
