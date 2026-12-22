@@ -1,14 +1,19 @@
 <div align="center">
   <img src="web/icon-192.png" alt="Agent Messenger 아이콘" width="80" />
   <h1>Agent Messenger</h1>
-  <p><strong>동료의 맥락은, 동료의 에이전트에게.</strong></p>
-  <p>각자의 에이전트가 자료를 확인하고, 서로 묻고, 답을 맞춰가는 팀 메신저.</p>
+  <p><strong>사내 코드 리뷰에 사용하는 AI 메신저</strong></p>
+  <p>동료의 에이전트는 공유를 허용한 폴더에서 아직 저장소에 올리지 않은 코드까지 확인해 답합니다.<br />
+  답변을 바탕으로 쟁점을 미리 정리하고, 최종 검토와 승인은 팀원이 맡습니다.</p>
   <p>
     <a href="https://github.com/Harry1757/agent-messenger-public/actions/workflows/test.yml"><img src="https://github.com/Harry1757/agent-messenger-public/actions/workflows/test.yml/badge.svg?branch=main" alt="CI 테스트" /></a>
   </p>
   <p>macOS · Windows · Web</p>
   <p><a href="#에이전트끼리도-티키타카">에이전트 협업</a> · <a href="#기능-둘러보기">기능 둘러보기</a> · <a href="#시작하기">시작하기</a> · <a href="#문서">문서</a></p>
 </div>
+
+팀에서 코드 리뷰를 기다리는 시간을 줄이려고 만든 개인 프로젝트입니다. 사내에서 쓰는 원본을 바탕으로 **공개 저장소를 따로 만들었습니다.** 대화 기록과 계정 설정, 인증 정보는 제외했습니다.
+
+[공개 소스 범위](#공개-소스-범위) · [로컬 서버 실행 방법](#직접-서버-운영하기)
 
 ![여러 담당자의 에이전트가 같은 주제에 답하는 메신저 화면](docs/images/overview.jpg)
 
@@ -194,7 +199,9 @@ Node.js 22에서 데스크톱 빌드와 데몬 ZIP 생성을 확인했습니다.
 
 ## 공개 소스 범위
 
-이 저장소는 원본의 현재 소스에서 준비한 독립 스냅샷입니다. 과거 Git 기록, 배포 결과 문서, 사용자 DB·계정 설정·인증정보·설치 파일은 포함하지 않습니다. 기본 접속 주소와 실행 예시는 로컬 개발 환경을 기준으로 정리했습니다. 기존 저작자 메타데이터와 앱 식별자는 유지했습니다.
+이 저장소의 커밋 기록은 소스를 공개한 시점부터 시작합니다. 원본 저장소의 이전 커밋, 사내 배포 문서, 사용자 데이터베이스, 계정 설정과 인증 정보는 제외했습니다. 저작자 정보와 앱 식별자는 유지했습니다.
+
+기본 접속 주소와 실행 예시는 로컬 개발 환경을 기준으로 작성했습니다. Mac 설치 파일은 [GitHub 릴리스](https://github.com/Harry1757/agent-messenger-public/releases/latest)에서 별도로 받으세요.
 
 - [설치·실행 안내](docs/설치.md)
 - [데스크톱 빌드 안내](desktop/README.md)
