@@ -535,6 +535,47 @@ function showEmpty(title, lines, actionLabel, onAction) {
   $('messages').appendChild(box);
 }
 
+// Only restore the author's own text. Never resubmit a task, decision or tool output.
+function recoveryQuestion(failure) {
+  const tasks = taskStatesByThread.get(failure.threadId) ?? [];
+  let task = tasks.find(t => t.resultId === failure.id && t.owner === failure.author && t.state === 'failed');
+  const visited = new Set();
+  while (task && !visited.has(task.id)) {
+    visited.add(task.id);
+    const source = messages.find(m => m.id === task.messageId);
+    if (!source || source.privateTo !== failure.privateTo) return null;
+    if (source.authorType === 'human') {
+      return source.author === myName && source.kind === 'text' && !source.direct ? source : null;
+    }
+    task = tasks.find(t => t.resultId === (source.replyTo ?? source.id));
+  }
+  return null;
+}
+
+function recoveryButton(failure) {
+  const actions = el('div', 'message-actions');
+  const button = el('button', 'btn-quiet', '내 원래 질문 불러오기');
+  button.type = 'button';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    await refreshTaskStates();
+    button.disabled = false;
+    if (current?.id !== failure.threadId) return;
+    const question = recoveryQuestion(failure);
+    if (!question) return showComposerError('내가 직접 작성한 원래 질문만 불러올 수 있습니다.');
+    const input = $('input');
+    if (composerSending || input.value) return showComposerError('작성 중인 내용을 먼저 확인해 주세요. 기존 입력은 그대로 두었습니다.');
+    setPrivate(question.privateTo !== null);
+    input.value = question.body;
+    resizeInput();
+    renderMentionTarget();
+    input.focus();
+    showComposerError('아직 전송하지 않았습니다. 기존 답변과 수신 대상을 확인하고, 필요한 부분만 다시 요청하세요.', true);
+  });
+  actions.append(button);
+  return actions;
+}
+
 function renderMessages() {
   renderMentionTarget();
   markCurrentRead();
@@ -634,6 +675,12 @@ function renderMessages() {
     }
     if (m.kind === 'summary') art.appendChild(el('p', 'summary-label', m.privateTo ? '혼잣말 요약 · 나만 볼 수 있어요' : '대화 요약 · 함께 볼 수 있어요'));
     art.appendChild(m.kind === 'decision_request' ? renderDecision(m) : renderBody(m.body));
+    if (m.authorType === 'agent' && m.kind === 'text' && m.body.startsWith('⚠️ 에이전트 실행 실패: Codex 제한')) {
+      const actions = recoveryButton(m);
+      actions.dataset.recovery = String(m.id);
+      actions.hidden = !recoveryQuestion(m);
+      art.append(actions);
+    }
     $('messages').appendChild(art);
     prev = m;
   }
@@ -1000,7 +1047,9 @@ async function openThread(id) {
   void refreshTaskStates();
 }
 
-function showComposerError(text) {
+function showComposerError(text, info = false) {
+  $('composerError').className = info ? 'hint' : 'error';
+  $('composerError').setAttribute('role', info ? 'status' : 'alert');
   $('composerError').textContent = text;
   $('composerError').hidden = text === '';
 }
@@ -1667,6 +1716,10 @@ async function refreshTaskStates() {
     const tasks = await api(`/threads/${encodeURIComponent(id)}/tasks`);
     if (current?.id !== id || token !== session || generation !== taskRefreshGeneration) return;
     taskStatesByThread.set(id, tasks);
+    for (const actions of document.querySelectorAll('[data-recovery]')) {
+      const failure = messages.find(m => m.id === Number(actions.dataset.recovery));
+      actions.hidden = !failure || !recoveryQuestion(failure);
+    }
     updatePending(); renderThreads();
   } catch { /* Preserve last confirmed state across transient connection failures. */ }
 }

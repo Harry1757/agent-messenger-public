@@ -247,7 +247,9 @@ function startDaemon(){
  if(process.platform==='darwin'){
   try{path=execFileSync('/bin/zsh',['-lc','print -r -- "$PATH"'],{encoding:'utf8',timeout:5000}).trim();}catch{}
  }
- child=spawn(process.execPath,[join(root,'daemon.mjs')],{cwd:homedir(),env:{...process.env,PATH:path,ELECTRON_RUN_AS_NODE:'1',AGENT_MESSENGER_HOME:dataDir},stdio:['ignore',fd,fd,'ipc'],windowsHide:true});closeSync(fd);
+ // The child runs as Node and must see real files, including the Codex vendor directory.
+ const daemonRoot=app.isPackaged?join(process.resourcesPath,'app.asar.unpacked','desktop-dist'):root;
+ child=spawn(process.execPath,[join(daemonRoot,'daemon.mjs')],{cwd:homedir(),env:{...process.env,PATH:path,ELECTRON_RUN_AS_NODE:'1',AGENT_MESSENGER_HOME:dataDir},stdio:['ignore',fd,fd,'ipc'],windowsHide:true});closeSync(fd);
  child.on('message',async(event:any)=>{
   await clearingHistory;
   if(event.type==='decision'||event.type==='notify'&&event.requiresResponse===true){

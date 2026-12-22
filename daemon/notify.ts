@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process';
-import notifier from 'node-notifier';
 import {existsSync} from 'node:fs';
 
 export function notificationUrl(serverUrl:string, threadId?:string):string {
@@ -67,10 +66,11 @@ export function notify(title: string, body: string, url?: string, options: {requ
       fallback();
       return;
     }
-    notifier.notify({ title, message, sound: false, wait: true }, (error, response) => {
+    // The desktop daemon sends IPC above. Only standalone daemons need this package.
+    void import('node-notifier').then(({default:notifier})=>notifier.notify({ title, message, sound: false, wait: true }, (error, response) => {
       if (error) console.error('알림 실패:', error.message);
       else if(url && ['activate','clicked'].includes(String(response).toLowerCase())) openUrl(url);
-    });
+    })).catch(error=>console.error('알림 실패:',error.message));
   } catch (e) {
     console.error('알림 실패:', e);
   }

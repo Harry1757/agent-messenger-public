@@ -25,3 +25,21 @@ npm run package:app -- --win nsis --x64 --publish never
 결과는 `release/`에 생성됩니다. macOS는 임시 서명을 사용합니다. 공개 저장소에 완성된 설치 파일은 포함하지 않습니다. 운영자가 설치·삭제·로그인·알림을 대상 PC에서 확인한 뒤 서버의 `app-downloads/`에 배치해야 합니다.
 
 업데이트는 연결한 서버의 `/downloads/apps/`에서 확인합니다. `package.json`의 배포 URL은 로컬 예시이므로 실제 배포 시 운영 서버 주소로 설정합니다. Windows 자동 업데이트는 사용자의 재시작 선택과 데몬 작업 상태 확인을 거칩니다. macOS 정식 자동 교체에는 별도 서명 구성이 필요합니다.
+
+## 패키지 실행 확인
+
+화면 코드와 설정 화면은 Electron의 앱 보관 파일(`app.asar`)에 넣습니다. 별도 프로세스가 실행하는 데몬과 파일 검사 도구, 운영체제별 Codex 실행 파일은 `app.asar.unpacked` 아래에 둡니다. 서버는 별도로 실행합니다.
+
+Mac에서는 설치 이미지를 열어 테스트용 폴더로 앱을 복사한 뒤 저장소 루트에서 다음 명령을 실행하세요. 기존에 설치한 앱은 사용하지 마세요.
+
+```sh
+node --experimental-strip-types --experimental-sqlite test/packaged-mac.mjs "/테스트용 폴더/Agent Messenger.app"
+```
+
+테스트는 임시 사용자 폴더와 로컬 서버를 사용합니다. 폴더 선택과 확인 대화상자는 자동으로 처리합니다. 첫 로그인, 업무 폴더 등록, 내장 Codex 버전과 파일 읽기, 창을 닫은 뒤의 데몬 연결과 다시 열었을 때의 설정을 확인합니다. 실제 AI 로그인이나 Apple 공증은 검사하지 않습니다.
+
+## 의존성 변경 시 확인할 사항
+
+- 빌드에는 Node.js 22.12 이상이 필요합니다. 22 LTS 최신 패치를 권장합니다. `npm ci`, `npm ls --all`, `npm audit`, `npm audit --omit=dev`를 실행한 뒤 대상 운영체제에서 설치 파일을 빌드하세요.
+- Windows 설치 형식은 NSIS입니다. 빌드 도구의 간접 의존성인 `temp`는 종료할 때 `rimraf.sync`를 사용합니다. 다른 설치 형식에 과거의 비동기 콜백 방식이 필요하면 해당 경로를 다시 검증하세요.
+- 업데이트 도구가 다운로드한 버전과 파일 정보를 비교하는 곳에만 `fast-deep-equal`을 사용합니다. `test/desktop-updates.test.ts`에서 같은 파일의 재사용과 버전·크기·체크섬·경로 변경을 확인합니다.

@@ -28,6 +28,19 @@ jobs:
           "TMP=$testTemp" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: npm test
       - run: npm run package:daemon
+      - name: Check desktop installer and unpacked Windows runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          npm.cmd run package:app -- --win nsis --x64 --publish never
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $resources = 'release/win-unpacked/resources'
+          foreach ($path in @('app.asar','app.asar.unpacked/desktop-dist/daemon.mjs')) {
+            if (!(Test-Path "$resources/$path" -PathType Leaf)) { throw "Missing $path" }
+          }
+          $codex = "$resources/app.asar.unpacked/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe"
+          & $codex --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Windows package install and PowerShell syntax
         if: runner.os == 'Windows'
         shell: pwsh

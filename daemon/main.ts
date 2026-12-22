@@ -6,7 +6,7 @@ import {GithubPending} from './github-pending.ts';
 import {codexRuntime} from './codex-runtime.ts';
 import {handleWithFailure,visibleFailure} from './request-failure.ts';
 import {GithubConnection} from './github-connection.ts';
-import {ResourceRunner, ResourceAnswerError} from './resource-runner.ts';
+import {ResourceRunner, ResourceAnswerError, ResourceCancelled} from './resource-runner.ts';
 import {ShareRoots} from './share-roots.ts';
 import {DATA_DIR} from './config.ts';
 import {workspaceRoots} from './workspace.ts';
@@ -14,6 +14,7 @@ import {LatestRequests} from './latest-request.ts';
 import {DirectNotifications} from './direct-notifications.ts';
 import { loadConfig, type DaemonConfig } from './config.ts';
 import { notify, notificationUrl } from './notify.ts';
+import type {RetryGuard} from './chat-codex.ts';
 import { runAgent } from './agent.ts';
 import { getAdapter } from './adapters/index.ts';
 import { detectTools, probeTool } from './doctor.ts';
@@ -130,6 +131,27 @@ const taskClaims=new Map<string,any>();
 const taskKey=(m:Message)=>`${m.threadId}:${m.id}`;
 async function claimTask(m:Message){const response=await api(`/api/threads/${m.threadId}/tasks`,'POST',{messageId:m.id});if(response.claimed)taskClaims.set(taskKey(m),response.task);return response.claimed;}
 async function finishTask(m:Message,state:string,reason?:string){const task=taskClaims.get(taskKey(m));if(!task)return;taskClaims.delete(taskKey(m));await api(`/api/tasks/${task.id}/state`,'POST',{...task,state,reason}).catch(()=>{});}
+// Keep the retry budget off the task proof that goes over the wire.
+const retries=new WeakSet<object>();
+function stopped(source:Message){
+ return quitting||hiddenThreads.has(source.threadId)||paused.has(source.threadId)||latestRequests.superseded(source);
+}
+function retryGuard(source:Message,checkResources?:()=>Promise<void>):RetryGuard {
+ const task=taskClaims.get(taskKey(source));
+ return {
+  get used(){return retries.has(task);},
+  set used(value){if(value)retries.add(task);},
+  stopped:()=>stopped(source)||!task||taskClaims.get(taskKey(source))!==task,
+  validate:async()=>{
+   const threads=await api('/api/threads');
+   if(!threads.some((t:any)=>t.id===source.threadId&&!t.paused&&!t.resolved))return false;
+   const tasks=await api(`/api/threads/${source.threadId}/tasks`);
+   if(!tasks.some((t:any)=>t.id===task.id&&t.generation===task.generation&&t.state==='running'&&t.leaseUntil>Date.now()))return false;
+   await checkResources?.();
+   return true;
+  }
+ };
+}
 const localGithubEvidence=new LocalGithubEvidence();
 function sharingPrompt(threadId:string,audience:string[]){
  const policies=new ShareRoots(DATA_DIR,config.agentName).listPolicies(threadId);
@@ -148,17 +170,23 @@ async function resolveDelegation(text:string,audience:string[]):Promise<{text:st
  return {agentTarget:action.target,text:`@${action.target} ${action.question}`};
 }
 const resources=new ResourceRunner({home:DATA_DIR,owner:config.agentName,api,resolveDelegation,
- answer:async(source,context)=>{
+ answer:async(source,context,checkResources)=>{
    if(!taskClaims.has(taskKey(source))&&!(await claimTask(source)))throw Error('요청이 종료되었습니다');
    const history=await api(`/api/threads/${source.threadId}/messages?context=agent&private=${source.privateTo!==null}`);const audience=source.privateTo?[config.agentName]:await fileAudience(source.threadId);
    const visible=history.filter((m:Message)=>!m.resourceAudience||audience.every((u:string)=>m.resourceAudience!.includes(u)));
    taskClaims.get(taskKey(source)).contextMessageIds=visible.filter((m:Message)=>m.resourceAudience).map((m:Message)=>m.id).slice(-100);
    if(source.resourcePolicyIds&&!visible.some((m:Message)=>m.id===source.id))throw Error('원래 자료의 공유 허용이 변경되었습니다');
    const key=taskKey(source);
-   const run=(remoteContext='')=>runAgent({tool:active.tool,command:active.command,cwd:'',prompt:conversationPrompt(source,visible,false)+context+remoteContext,threadId:conversationSessionKey(source.threadId,source.privateTo),sessionId:null,systemPrompt:sharingPrompt(source.threadId,audience),addDirs:[],model:active.model});
+   const use=active;
+   const retry=retryGuard(source,checkResources);
+   const run=(remoteContext='')=>runAgent({retry,tool:use.tool,command:use.command,cwd:'',prompt:conversationPrompt(source,visible,false)+context+remoteContext,threadId:conversationSessionKey(source.threadId,source.privateTo),sessionId:null,systemPrompt:sharingPrompt(source.threadId,audience),addDirs:[],model:use.model});
    try{
     const initial=await run(localGithubEvidence.get(key)?.context??'');
     const result=await localGithubEvidence.complete(key,initial,async query=>{const repo=await github.resolveProject(query.project!);return github.readRepository(repo,query,source.threadId,source.privateTo!==null);},run,()=>hiddenThreads.has(source.threadId)||latestRequests.superseded(source));
+    if(result.failureKind==='cancelled'){
+     await finishTask(source,'cancelled');
+     throw new ResourceCancelled();
+    }
     if(!result.ok&&result.failureKind&&result.error)throw new ResourceAnswerError(result.error);
     if(!result.ok)throw Error('자료를 읽었지만 답변을 완료하지 못했습니다');return result.text;
    }catch(error){
@@ -327,8 +355,10 @@ async function handle(message: Message): Promise<void> {
 
   let githubRepoForRequest:string|undefined;
   try {
+    const retry=retryGuard(message);
     const run = (sessionId: string | null, githubContext='') =>
       runAgent({
+        retry,
         tool: use.tool,
         command: use.command,
         cwd: primaryCwd,
@@ -346,10 +376,10 @@ async function handle(message: Message): Promise<void> {
     // 저장된 세션 id 가 실제 CLI 상태와 어긋났을 수 있다 — id 는 남았는데 도구 쪽 세션이
     // 만들어진 적이 없거나(첫 실행이 통째로 실패), 세션은 있는데 저장 파일이 유실됐거나.
     // 어긋난 채로 두면 그 스레드는 매번 같은 이유로 실패해 영구히 막힌다.
-    // 반대 세션 상태로 딱 한 번 다시 시도해 스스로 교정한다.
+    // Claude만 세션 상태를 바꿔 한 번 재시도한다. Codex 재시도는 도구 없는 답변 생성 단계에 한정한다.
     // 저장된 id 가 있으면 새 세션으로, 없으면 도구가 되찾을 수 있는 id 로(claude 는
     // 스레드 id, codex 는 되찾을 수 없으므로 재시도 없음).
-    if (!result.ok && !result.failureKind) {
+    if (!result.ok && !result.failureKind && use.tool!=='codex') {
       const alt = stored === null ? getAdapter(use.tool).resumeIdFor(sessionKey) : null;
       if (alt !== stored) {
         const retried = await run(alt);
@@ -368,7 +398,7 @@ async function handle(message: Message): Promise<void> {
 
     // A newer request is already queued with the full conversation history.
     // Do not publish an answer or error for superseded instructions.
-    if(hiddenThreads.has(message.threadId)||latestRequests.superseded(message)){console.log('[merge] 추가 요청을 반영해 다시 답변합니다');return;}
+    if(result.failureKind==='cancelled'||stopped(message)){await finishTask(message,'cancelled');return;}
     if (!result.ok) {
       console.error(`[fail] ${result.error}`);
       notify('에이전트 답변 실패', result.error, notificationUrl(config.serverUrl,message.threadId));
@@ -437,6 +467,7 @@ async function restoreReminders(): Promise<void> {
       if(assigned&&!tasks.some((t:any)=>t.owner===config.agentName&&t.messageId===assigned.id&&['completed','failed','cancelled','waiting-owner','waiting-connection','waiting-agent'].includes(t.state)))enqueue(assigned);
       const last = items.at(-1);
       const missed = unansweredMention(items,config.agentName);
+      if(last && tasks.some((t:any)=>t.owner===config.agentName&&t.messageId===last.id&&['failed','cancelled'].includes(t.state)))continue;
       if (!thread.paused && !thread.resolved && missed) {enqueue(missed);continue;}
       // SSE has no durable replay. Recover the latest unanswered turn after reconnect.
       if (!thread.paused && !thread.resolved && last && last.kind !== 'decision_request' &&
@@ -520,7 +551,7 @@ async function listen(): Promise<void> {
         if(event.type==='threads-changed'){void restoreReminders().catch(()=>{});continue;}
         if (event.type === 'agent') completions.observeAgent(event.state);
         if (event.type === 'thread') {
-          if (event.thread.paused) paused.add(event.thread.id);
+          if (event.thread.paused || event.thread.resolved) paused.add(event.thread.id);
           else paused.delete(event.thread.id);
         }
         // 설정 변경은 **다음 실행부터** 적용한다. 진행 중인 실행은 handle() 이

@@ -20,7 +20,7 @@ export interface AdapterResult {
   /** 도구가 알려준 세션 id. 다음 호출에 쓴다. 없으면 null. */
   sessionId: string | null;
   error: string | null;
-  failureKind?: 'command-format' | 'codex-limit';
+  failureKind?: 'command-format' | 'codex-limit' | 'cancelled';
   observedModels?: string[];
   modelSource?: 'response' | 'session' | 'unavailable';
 }

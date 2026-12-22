@@ -1,6 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {DownloadedUpdateHelper} from 'electron-updater/out/DownloadedUpdateHelper.js';
 import {runInNewContext} from 'node:vm';
 import {EventEmitter} from 'node:events';
 import {transformSync} from 'esbuild';
@@ -30,4 +33,24 @@ test('작업 중에는 업데이트 설치를 막고, 작업이 없을 때만 �
 test('다운로드 진행과 실패가 메뉴에 표시된다',()=>{
  const f=fixture(false);f.updater.emit('download-progress',{percent:42.2});assert.match(f.labels.at(-1)!,/42%/);
  f.updater.emit('error',new Error('offline'));assert.match(f.labels.at(-1)!,/다시 시도/);
+});
+
+test('같은 업데이트만 캐시에서 재사용하고 버전·파일·체크섬 변경은 거절한다',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'messenger-update-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const helper=new DownloadedUpdateHelper(dir);
+ const file=join(dir,'test.exe');
+ const info={url:'test.exe',sha512:'sample',size:10};
+ const version={version:'1.0.1',files:[info],releaseDate:'2026-01-01'};
+ writeFileSync(file,'test');
+ await helper.setDownloadedFile(file,null,version,{info},'test.exe',false);
+ const verify=(release=structuredClone(version),candidate=structuredClone(info))=>
+  helper.validateDownloadedPath(file,release,{info:candidate},console);
+ assert.equal(await verify(),file);
+ assert.equal(await verify({...version,version:'1.0.2'}),null);
+ assert.equal(await verify({...version,files:[{...info,size:11}]}),null);
+ assert.equal(await verify(version,{...info,sha512:'other'}),null);
+ assert.equal(await verify(version,{...info,url:'other.exe'}),null);
+ rmSync(file);
+ assert.equal(await verify(),null);
 });

@@ -1,6 +1,5 @@
 import {execFile} from 'node:child_process';
 import {existsSync} from 'node:fs';
-import notifier from 'node-notifier';
 import type {Message} from '../shared/types.ts';
 import {notify,notificationUrl,openDecisionInbox} from './notify.ts';
 
@@ -68,11 +67,15 @@ export function notifyDecision(config:Config,message:Message,onAnswered:(m:Messa
  if(process.platform==='darwin'){mac(false);return;}
  if(process.platform==='win32'){
   const timer=setTimeout(()=>{state.cancel();finish();},115000);timer.unref();
-  notifier.notify({title:'에이전트 메신저 · 내 결정',message:body,actions:[...labels,'직접 입력','자세히 보기'],id:message.id,sound:false,wait:true},(error,response)=>{
-   clearTimeout(timer);if(cancelled)return;
-   if(error){finish();notify('판단이 필요합니다',body,url);return;}
-   selected(String(response??''));
-  });return;
+  void import('node-notifier').then(({default:notifier})=>{
+   if(cancelled)return;
+   notifier.notify({title:'에이전트 메신저 · 내 결정',message:body,actions:[...labels,'직접 입력','자세히 보기'],id:message.id,sound:false,wait:true},(error,response)=>{
+    clearTimeout(timer);if(cancelled)return;
+    if(error){finish();notify('판단이 필요합니다',body,url);return;}
+    selected(String(response??''));
+   });
+  }).catch(()=>{clearTimeout(timer);if(!cancelled){finish();notify('판단이 필요합니다',body,url);}});
+  return;
  }
  finish();notify('판단이 필요합니다',body,url);
 }

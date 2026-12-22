@@ -16,7 +16,7 @@ export class TopicTasks {
   const resources=this.db.prepare('SELECT data FROM resource_requests WHERE thread_id=?').all(thread).map(row=>JSON.parse(String(row.data)));
   for(const row of this.db.prepare('SELECT data FROM topic_tasks WHERE thread_id=?').all(thread)){
    const task:TopicTask=JSON.parse(String(row.data));
-   if(!['waiting-owner','running','failed'].includes(task.state)||task.reason!=='자료 접근 확인'||owner!==undefined&&task.owner!==owner)continue;
+   if(task.resultId!==null||!['waiting-owner','running','failed'].includes(task.state)||task.reason!=='자료 접근 확인'||owner!==undefined&&task.owner!==owner)continue;
    const related=resources.filter(r=>r.owner===task.owner&&r.threadId===task.threadId&&(r.triggerMessageId??r.messageId)===task.messageId);
    if(!related.length||related.some(r=>!['completed','denied','failed','cancelled'].includes(r.status)))continue;
    if(related.every(r=>r.status==='completed')){task.state='completed';task.reason='자료 확인을 완료했습니다';}
@@ -24,7 +24,27 @@ export class TopicTasks {
    else if(related.some(r=>r.status==='failed')){task.state='failed';task.reason='자료 확인에 실패했습니다';}
    else{task.state='cancelled';task.reason='자료 요청이 취소되었습니다';}
    task.claimToken=null;task.leaseUntil=0;this.save(task);
-   if(['failed','cancelled'].includes(task.state))for(const parentRow of this.db.prepare('SELECT data FROM topic_tasks WHERE thread_id=?').all(thread)){const parent:TopicTask=JSON.parse(String(parentRow.data));if(parent.state==='waiting-agent'&&parent.resultId===task.messageId){parent.state=task.state;parent.reason=task.reason;parent.claimToken=null;this.save(parent);}}
+   this.settleDelegation(task);
+  }
+ }
+ // A failed child or final synthesis must not strand the original speaker in waiting-agent.
+ private settleDelegation(task:TopicTask){
+  if(task.state!=='failed'&&task.state!=='cancelled')return;
+  const parentOf=this.db.prepare(`SELECT q.data FROM topic_tasks q
+    JOIN messages m ON m.thread_id=q.thread_id AND m.id=?
+    WHERE q.thread_id=? AND json_extract(q.data,'$.resultId')=COALESCE(m.reply_to,m.id)`);
+  let id=task.messageId;
+  const visited=new Set<number>();
+  while(!visited.has(id)){
+   visited.add(id);
+   const row=parentOf.get(id,task.threadId);
+   if(!row)break;
+   const parent:TopicTask=JSON.parse(String(row.data));
+   if(parent.state==='waiting-agent'){
+    parent.state=task.state;parent.reason=task.reason;parent.claimToken=null;parent.leaseUntil=0;
+    this.save(parent);
+   }
+   id=parent.messageId;
   }
  }
  private expire(t:TopicTask){if(t.state==='running'&&t.leaseUntil<=Date.now()){t.state='failed';t.reason='실행 연결이 끊겨 다시 시도할 수 있습니다';t.claimToken=null;t.leaseUntil=0;t.generation++;this.save(t);}return t;}
@@ -48,6 +68,7 @@ export class TopicTasks {
       AND reply.agent_target=q.owner AND result.id=? AND result.kind='summary'`).get(thread,owner,t.messageId,resultId);
    if(typeof parent?.message_id==='number')this.answerDelegation(thread,parent.message_id);
   }
+  this.settleDelegation(t);
   return this.save(t);
  }
  transition(owner:string,id:string,input:any){const t=this.owned(owner,id);if(!['waiting-owner','waiting-connection','waiting-agent','failed','cancelled'].includes(input?.state))throw Error('잘못된 상태');return this.finish(owner,t.threadId,{...input,id},input.state,null,typeof input.reason==='string'?input.reason.slice(0,120):null);}

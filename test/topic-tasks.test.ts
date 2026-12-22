@@ -93,3 +93,26 @@ test('final answer after a counter-question settles only its own delegation chai
   assert.equal(store.pending(t.id),false);
  }finally{db.close();}
 });
+
+test('failed final synthesis releases the original waiting task without repeating the delegation',()=>{
+ const {db,thread:t,message,store}=fixture();
+ try{
+  upsertUser(db,'peer','peer');
+  addMessage(db,{threadId:t.id,author:'owner',authorType:'human',kind:'text',body:'@peer joined',direct:true});
+  const root=store.begin('owner',t.id,message.id).task;
+  const ask=addMessage(db,{threadId:t.id,author:'owner',authorType:'agent',kind:'text',body:'compare',agentTarget:'peer',agentAction:'request'});
+  store.finish('owner',t.id,root,'waiting-agent',ask.id);
+  const other=store.begin('peer',t.id,ask.id).task;
+  const counter=addMessage(db,{threadId:t.id,author:'peer',authorType:'agent',kind:'text',body:'cost?',agentTarget:'owner',agentAction:'request'});
+  store.finish('peer',t.id,other,'waiting-agent',counter.id);
+  const reply=addMessage(db,{threadId:t.id,author:'owner',authorType:'agent',kind:'summary',body:'1000',agentTarget:'peer',agentAction:'reply',replyTo:counter.id});
+  store.answerDelegation(t.id,counter.id);
+  const final=store.begin('peer',t.id,reply.id).task;
+  const failure=addMessage(db,{threadId:t.id,author:'peer',authorType:'agent',kind:'text',body:'Codex 제한 (429)'});
+  store.finish('peer',t.id,final,'failed',failure.id);
+  assert.equal(store.pending(t.id),false);
+  assert.equal(store.list('owner',t.id).find(q=>q.id===root.id)?.state,'failed');
+  assert.equal(store.begin('owner',t.id,message.id).claimed,false);
+  assert.equal(store.begin('peer',t.id,reply.id).claimed,false);
+ }finally{db.close();}
+});

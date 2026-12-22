@@ -12,10 +12,10 @@ try {
   mkdirSync(bundle);
   for (const name of ['daemon', 'shared', 'package-lock.json']) cpSync(join(root, name), join(bundle, name), {recursive:true});
   mkdirSync(join(bundle, 'scripts'));
-  for (const name of ['windows-service.ps1', 'service.ts']) cpSync(join(root, 'scripts', name), join(bundle, 'scripts', name));
+  for (const name of ['windows-service.ps1', 'service.ts', 'build-files.mjs']) cpSync(join(root, 'scripts', name), join(bundle, 'scripts', name));
   cpSync(join(root, 'docs', '설치.md'), join(bundle, '설치.md'));
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-  pkg.scripts = Object.fromEntries(Object.entries(pkg.scripts).filter(([k]) => ['daemon','setup','doctor','service:install','service:remove'].includes(k)));
+  pkg.scripts = Object.fromEntries(Object.entries(pkg.scripts).filter(([k]) => ['daemon','setup','doctor','build:files','service:install','service:remove'].includes(k)));
   writeFileSync(join(bundle, 'package.json'), JSON.stringify(pkg,null,2)+'\n');
   mkdirSync(dirname(output), {recursive:true});
   if (process.platform === 'win32') {

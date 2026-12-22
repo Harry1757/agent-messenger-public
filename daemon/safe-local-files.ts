@@ -25,7 +25,8 @@ function nativeOperation(root:string,relative:string,operation:string,maxBytes=2
   const resources=(process as NodeJS.Process & {resourcesPath?:string}).resourcesPath;
   const candidates=[path.join(directory,'native','safe-files'),path.join(directory,'..','desktop-dist','native','safe-files'),
     path.join(process.cwd(),'desktop-dist','native','safe-files')];
-  if(resources) candidates.unshift(path.join(resources,'app','desktop-dist','native','safe-files'));
+  if(resources) candidates.unshift(path.join(resources,'app.asar.unpacked','desktop-dist','native','safe-files'),
+    path.join(resources,'app','desktop-dist','native','safe-files'));
   const helper=candidates.find(p=>fs.existsSync(p)); if(!helper) fail();
   const args=[root,relative,operation,String(maxBytes)]; if(mutation) args.push(mutation.backupPath);
   const result=spawnSync(helper,args,{input:mutation?.input,timeout:10000,maxBuffer:1024*1024});
